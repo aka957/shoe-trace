@@ -10,6 +10,9 @@ import { setScale, type Corners, type DesignTransform, type Point } from '../lib
 interface Props {
   videoRef: RefObject<HTMLVideoElement | null>;
   freezeCanvasRef: RefObject<HTMLCanvasElement | null>;
+  /** 基準写真（位置合わせ用ゴースト）を描画する Canvas */
+  refCanvasRef: RefObject<HTMLCanvasElement | null>;
+  reference: ReferenceView | null;
   cameraLive: boolean;
   frozen: boolean;
   mirror: boolean;
@@ -28,6 +31,15 @@ interface Props {
   children?: ReactNode;
 }
 
+export interface ReferenceView {
+  visible: boolean;
+  /** 0〜100 */
+  opacity: number;
+  /** normal: 半透明で重ねる / difference: 差分（一致すると暗く、ズレると明るい） */
+  blend: 'normal' | 'difference';
+  mirror: boolean;
+}
+
 /**
  * カメラ映像（video 要素で直接表示）とデザイン画像を重ねる表示領域。
  * 1本指ドラッグで移動、2本指でピンチ（拡大縮小）・回転。
@@ -36,6 +48,8 @@ interface Props {
 export function Stage({
   videoRef,
   freezeCanvasRef,
+  refCanvasRef,
+  reference,
   cameraLive,
   frozen,
   mirror,
@@ -171,6 +185,19 @@ export function Stage({
         className="freeze-canvas"
         style={{ ...mediaStyle, visibility: frozen ? 'visible' : 'hidden' }}
         aria-label="静止画"
+      />
+      <canvas
+        ref={refCanvasRef}
+        className="reference-canvas"
+        style={{
+          objectFit: fit,
+          transform: reference?.mirror ? 'scaleX(-1)' : undefined,
+          visibility: reference?.visible ? 'visible' : 'hidden',
+          opacity: reference?.blend === 'difference' ? 1 : (reference?.opacity ?? 0) / 100,
+          mixBlendMode: reference?.blend === 'difference' ? 'difference' : 'normal',
+        }}
+        aria-label="基準写真"
+        data-testid="reference-canvas"
       />
       {design && (
         <DesignLayer

@@ -9,6 +9,7 @@ import {
   FlipPanel,
   OpacityPanel,
   PositionPanel,
+  ReferencePanel,
   RotatePanel,
   SettingsPanel,
   ShapePanel,
@@ -18,7 +19,7 @@ import { useCamera, type Facing, type Resolution } from './hooks/useCamera';
 import { useWakeLock, type WakeLockStatus } from './hooks/useWakeLock';
 import { useTraceMode } from './hooks/useTraceMode';
 import { DEFAULT_BG_OPTIONS, type BgMode } from './lib/backgroundRemoval';
-import { ACCEPT_TYPES, ImageLoadError, loadDesignFile, type LoadedDesign } from './lib/imageLoader';
+import { ACCEPT_TYPES, drawFileToCanvas, ImageLoadError, loadDesignFile, type LoadedDesign } from './lib/imageLoader';
 import type { FitMode } from './lib/layout';
 import type { Box } from './lib/gestures';
 import {
@@ -35,7 +36,17 @@ import {
   type DesignTransform,
 } from './lib/transform';
 
-type PanelId = 'camera' | 'opacity' | 'position' | 'size' | 'rotate' | 'flip' | 'bg' | 'shape' | 'settings';
+type PanelId =
+  | 'camera'
+  | 'opacity'
+  | 'position'
+  | 'size'
+  | 'rotate'
+  | 'flip'
+  | 'bg'
+  | 'shape'
+  | 'reference'
+  | 'settings';
 type SheetId = 'cameraError' | 'wake' | 'install' | null;
 
 const PANEL_TITLES: Record<PanelId, string> = {
@@ -47,6 +58,7 @@ const PANEL_TITLES: Record<PanelId, string> = {
   flip: '反転',
   bg: '背景除去',
   shape: '形状（曲面・台形補正）',
+  reference: '基準写真（位置合わせ）',
   settings: '設定',
 };
 
@@ -64,6 +76,8 @@ export default function App() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const freezeCanvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const refCanvasRef = useRef<HTMLCanvasElement>(null);
+  const refFileInputRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<Box>({ left: 0, top: 0, width: 0, height: 0 });
 
   const camera = useCamera(videoRef);
@@ -84,6 +98,11 @@ export default function App() {
   const [keystoneEdit, setKeystoneEdit] = useState(false);
   const [frozen, setFrozen] = useState(false);
   const [frozenSize, setFrozenSize] = useState<{ width: number; height: number } | null>(null);
+  // 基準写真（位置合わせ用ゴースト）。画素は Canvas（メモリ）にのみ保持
+  const [refInfo, setRefInfo] = useState<{ mirror: boolean } | null>(null);
+  const [refVisible, setRefVisible] = useState(true);
+  const [refOpacity, setRefOpacity] = useState(40);
+  const [refBlend, setRefBlend] = useState<'normal' | 'difference'>('normal');
   const [panel, setPanel] = useState<PanelId | null>(null);
   const [sheet, setSheet] = useState<SheetId>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -227,6 +246,48 @@ export default function App() {
     }
   };
 
+  // ---- 基準写真 ----
+  const captureReference = () => {
+    const v = videoRef.current;
+    const c = refCanvasRef.current;
+    if (!v || !c || !cameraLive || !v.videoWidth) {
+      showToast('カメラを起動すると基準写真を撮影できます');
+      return;
+    }
+    // 静止中は表示中の静止画、それ以外は現在のライブ映像を撮影
+    const src: CanvasImageSource = frozen && freezeCanvasRef.current?.width ? freezeCanvasRef.current : v;
+    c.width = v.videoWidth;
+    c.height = v.videoHeight;
+    c.getContext('2d')?.drawImage(src, 0, 0, c.width, c.height);
+    setRefInfo({ mirror: camera.facing === 'user' && mirrorFront });
+    setRefVisible(true);
+    showToast('基準写真を撮影しました（端末内のみ・保存なし）');
+  };
+
+  const onReferenceFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const c = refCanvasRef.current;
+    if (!file || !c) return;
+    try {
+      await drawFileToCanvas(file, c);
+      setRefInfo({ mirror: false });
+      setRefVisible(true);
+      showToast('基準写真を読み込みました');
+    } catch (err) {
+      showToast(err instanceof ImageLoadError ? err.message : '画像を読み込めませんでした。');
+    }
+  };
+
+  const clearReference = () => {
+    const c = refCanvasRef.current;
+    if (c) {
+      c.width = 0;
+      c.height = 0;
+    }
+    setRefInfo(null);
+  };
+
   const clearImage = () => {
     setDesign(null);
     setKeystoneEdit(false);
@@ -319,6 +380,14 @@ export default function App() {
       onClick: toggleFreeze,
       active: frozen,
       disabled: !cameraLive,
+    },
+    {
+      id: 'reference',
+      icon: 'layers',
+      label: '基準写真',
+      onClick: () => togglePanel('reference'),
+      active: panel === 'reference',
+      badge: !!refInfo && refVisible,
     },
     { id: 'fullscreen', icon: 'fullscreen', label: '全画面', onClick: () => void trace.enter() },
     { id: 'settings', icon: 'settings', label: '設定', onClick: () => togglePanel('settings'), active: panel === 'settings' },
@@ -420,6 +489,22 @@ export default function App() {
             onResetShape={() => update(resetShape)}
           />
         );
+      case 'reference':
+        return (
+          <ReferencePanel
+            hasReference={!!refInfo}
+            cameraLive={cameraLive}
+            visible={refVisible}
+            opacity={refOpacity}
+            blend={refBlend}
+            onCapture={captureReference}
+            onLoad={() => refFileInputRef.current?.click()}
+            onVisible={setRefVisible}
+            onOpacity={setRefOpacity}
+            onBlend={setRefBlend}
+            onClear={clearReference}
+          />
+        );
       case 'settings':
         return (
           <SettingsPanel
@@ -492,6 +577,10 @@ export default function App() {
         <Stage
           videoRef={videoRef}
           freezeCanvasRef={freezeCanvasRef}
+          refCanvasRef={refCanvasRef}
+          reference={
+            refInfo ? { visible: refVisible, opacity: refOpacity, blend: refBlend, mirror: refInfo.mirror } : null
+          }
           cameraLive={cameraLive}
           frozen={frozen}
           mirror={camera.facing === 'user' && mirrorFront}
@@ -546,6 +635,18 @@ export default function App() {
               {frozen && <span className="chip chip-warn">静止中</span>}
             </div>
             <div className="trace-actions">
+              {refInfo && (
+                <button
+                  type="button"
+                  className={`trace-exit${refVisible ? ' is-on' : ''}`}
+                  onClick={() => setRefVisible((v) => !v)}
+                  aria-pressed={refVisible}
+                  data-testid="trace-ref-toggle"
+                >
+                  <Icon name="layers" size={22} />
+                  <span>基準</span>
+                </button>
+              )}
               {lockBadge}
               <button
                 type="button"
@@ -604,6 +705,14 @@ export default function App() {
         onChange={onFile}
         hidden
         data-testid="file-input"
+      />
+      <input
+        ref={refFileInputRef}
+        type="file"
+        accept={ACCEPT_TYPES}
+        onChange={onReferenceFile}
+        hidden
+        data-testid="ref-file-input"
       />
 
       {toast && (

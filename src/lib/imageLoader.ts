@@ -45,11 +45,8 @@ function decode(file: File): Promise<HTMLImageElement> {
   });
 }
 
-/**
- * 画像ファイルを端末内で読み込み、必要に応じて縮小したピクセルデータを返す。
- * サーバーへのアップロードは一切行わない。
- */
-export async function loadDesignFile(file: File): Promise<LoadedDesign> {
+/** 形式チェックとデコード（失敗時は日本語メッセージの ImageLoadError） */
+async function decodeChecked(file: File): Promise<HTMLImageElement> {
   if (file.type && !file.type.startsWith('image/') && !isHeic(file)) {
     throw new ImageLoadError('画像ファイルを選択してください（PNG / JPEG / WebP / HEIC）。');
   }
@@ -64,6 +61,37 @@ export async function loadDesignFile(file: File): Promise<LoadedDesign> {
     }
     throw new ImageLoadError('画像を読み込めませんでした。別の画像（PNG / JPEG / WebP）でお試しください。');
   }
+  return img;
+}
+
+/**
+ * 画像ファイルを指定の Canvas に（長辺 maxSide 以下に縮小して）描画する。
+ * 基準写真の読み込みに使用。端末内のみで処理する。
+ */
+export async function drawFileToCanvas(
+  file: File,
+  canvas: HTMLCanvasElement,
+  maxSide = MAX_IMAGE_SIDE,
+): Promise<{ width: number; height: number }> {
+  const img = await decodeChecked(file);
+  if (!img.naturalWidth || !img.naturalHeight) throw new ImageLoadError('画像のサイズを取得できませんでした。');
+  const { width, height } = fitWithin(img.naturalWidth, img.naturalHeight, maxSide);
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new ImageLoadError('画像の処理に失敗しました（Canvas が利用できません）。');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, width, height);
+  img.removeAttribute('src');
+  return { width, height };
+}
+
+/**
+ * 画像ファイルを端末内で読み込み、必要に応じて縮小したピクセルデータを返す。
+ * サーバーへのアップロードは一切行わない。
+ */
+export async function loadDesignFile(file: File): Promise<LoadedDesign> {
+  const img = await decodeChecked(file);
   const ow = img.naturalWidth;
   const oh = img.naturalHeight;
   if (!ow || !oh) throw new ImageLoadError('画像のサイズを取得できませんでした。');

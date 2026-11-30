@@ -391,6 +391,63 @@ export function ShapePanel(p: {
   );
 }
 
+/* ---------- 基準写真（位置合わせ用ゴースト） ---------- */
+export function ReferencePanel(p: {
+  hasReference: boolean;
+  cameraLive: boolean;
+  visible: boolean;
+  opacity: number;
+  blend: 'normal' | 'difference';
+  onCapture: () => void;
+  onLoad: () => void;
+  onVisible: (v: boolean) => void;
+  onOpacity: (v: number) => void;
+  onBlend: (b: 'normal' | 'difference') => void;
+  onClear: () => void;
+}) {
+  const disabled = !p.hasReference;
+  return (
+    <div className="panel-body">
+      <div className="btn-row">
+        <Btn icon="camera" onClick={p.onCapture} disabled={!p.cameraLive} testId="ref-capture">
+          {p.hasReference ? '撮り直す' : '今の映像を基準に撮影'}
+        </Btn>
+        <Btn icon="image" onClick={p.onLoad} testId="ref-load">
+          写真から読み込む
+        </Btn>
+      </div>
+      {!p.cameraLive && !p.hasReference && <Note>撮影するにはカメラを起動してください。</Note>}
+      <Switch label="基準写真を表示" checked={p.visible} onChange={p.onVisible} disabled={disabled} testId="ref-visible" />
+      <Segmented
+        label="表示方法"
+        value={p.blend}
+        onChange={p.onBlend}
+        disabled={disabled}
+        options={[
+          { value: 'normal', label: '半透明' },
+          { value: 'difference', label: '差分（ズレが光る）' },
+        ]}
+      />
+      <SliderRow
+        label="透明度"
+        min={0}
+        max={100}
+        value={p.opacity}
+        onChange={p.onOpacity}
+        format={(v) => `${v}%`}
+        disabled={disabled || p.blend === 'difference'}
+        testId="ref-opacity"
+      />
+      <Btn icon="close" onClick={p.onClear} disabled={disabled} testId="ref-clear">
+        基準写真を削除
+      </Btn>
+      <Note>
+        シューズにデザインを合わせた状態で撮影しておくと、iPhone やシューズが動いても、ライブ映像のシューズを基準写真に重ねるように戻すだけでデザインの位置を復元できます。「差分」ではぴったり重なると暗くなり、ズレた部分が明るく光ります。写真は端末のメモリ内だけで扱い、保存・送信しません。
+      </Note>
+    </div>
+  );
+}
+
 /* ---------- 設定 ---------- */
 const WAKE_TEXT: Record<WakeLockStatus, string> = {
   unsupported: '非対応',

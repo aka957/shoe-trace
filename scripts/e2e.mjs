@@ -398,6 +398,60 @@ try {
     assert(w === 0, '静止画のメモリが解放されていない');
   });
 
+  await check('基準写真：撮影→半透明表示→差分表示→全画面で切替→削除（メモリ解放）', async () => {
+    await openPanel(page, 'reference');
+    await page.getByTestId('ref-capture').click();
+    const st = () =>
+      page.evaluate(() => {
+        const c = document.querySelector('[data-testid=reference-canvas]');
+        return {
+          w: c.width,
+          h: c.height,
+          vis: c.style.visibility,
+          op: c.style.opacity,
+          blend: c.style.mixBlendMode,
+          alpha: c.width ? c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data[3] : 0,
+          video: [document.querySelector('video').videoWidth, document.querySelector('video').videoHeight],
+        };
+      });
+    let s = await st();
+    assert(s.w === s.video[0] && s.h === s.video[1], `撮影サイズ ${s.w}x${s.h} / 映像 ${s.video}`);
+    assert(s.alpha === 255, '撮影内容が空');
+    assert(s.vis === 'visible' && s.op === '0.4' && s.blend === 'normal', JSON.stringify(s));
+    await page.getByTestId('ref-opacity').fill('70');
+    assert((await st()).op === '0.7', '透明度が反映されない');
+    await page.getByRole('radio', { name: '差分（ズレが光る）' }).click();
+    s = await st();
+    assert(s.blend === 'difference' && s.op === '1', JSON.stringify(s));
+    assert(await page.getByTestId('ref-opacity').isDisabled(), '差分表示中に透明度が有効');
+    await page.screenshot({ path: new URL('09-reference-diff.png', SHOT_DIR).pathname });
+    await page.getByRole('radio', { name: '半透明' }).click();
+    // 全画面でもワンタップで表示切替
+    await page.getByTestId('tool-fullscreen').click();
+    try {
+      await page.getByTestId('trace-ref-toggle').click();
+      assert((await st()).vis === 'hidden', '全画面で非表示にできない');
+      await page.getByTestId('trace-ref-toggle').click();
+      assert((await st()).vis === 'visible', '全画面で再表示できない');
+    } finally {
+      await page.getByTestId('trace-exit').click();
+    }
+    await openPanel(page, 'reference');
+    await page.getByTestId('ref-clear').click();
+    s = await st();
+    assert(s.w === 0 && s.vis === 'hidden', `削除後 ${JSON.stringify(s)}`);
+  });
+
+  await check('基準写真：写真から読み込み（Object URL 解放）', async () => {
+    const png = await makeTestPng(page);
+    const before = await page.evaluate(() => ({ ...window.__urlCount }));
+    await page.getByTestId('ref-file-input').setInputFiles({ name: 'ref.png', mimeType: 'image/png', buffer: png });
+    await page.waitForFunction(() => document.querySelector('[data-testid=reference-canvas]').width === 200);
+    const after = await page.evaluate(() => window.__urlCount);
+    assert(after.created - before.created === after.revoked - before.revoked, JSON.stringify({ before, after }));
+    await page.getByTestId('ref-clear').click();
+  });
+
   await check('全画面トレースモード：パネル非表示・デザインの映像上の位置が維持される', async () => {
     await openPanel(page, 'opacity');
     await page.getByTestId('tool-opacity').click(); // パネルを閉じる
