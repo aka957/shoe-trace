@@ -1,0 +1,10 @@
+# Cloudflare Pages 用のレスポンスヘッダー設定（GitHub Pages では無視される）
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(self), microphone=(), geolocation=(), interest-cohort=()
+
+# Service Worker は常に最新を確認させる（アプリ更新を確実に反映するため）
+/sw.js
+  Cache-Control: no-cache

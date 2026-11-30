@@ -27,7 +27,8 @@ function serviceWorkerPlugin(): Plugin {
     apply: 'build',
     generateBundle(_options, bundle) {
       const publicFiles = listFiles(join(import.meta.dirname, 'public')).filter(
-        (f) => !f.startsWith('.') && f !== 'sw.js',
+        // _headers / _redirects はホスティング設定ファイルで配信されないため事前キャッシュしない
+        (f) => !f.startsWith('.') && !f.startsWith('_') && f !== 'sw.js',
       );
       const bundleFiles = Object.keys(bundle).filter((f) => !f.endsWith('.map'));
       const files = ['./', ...[...bundleFiles, ...publicFiles].sort().map((f) => `./${f}`)];

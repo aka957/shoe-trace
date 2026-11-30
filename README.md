@@ -86,6 +86,26 @@ npm run dev
 
 ---
 
+## Cloudflare Pages への無料デプロイ手順（非公開リポジトリのまま公開できる・推奨）
+
+Cloudflare の無料プランで、**GitHub リポジトリを非公開（Private）のまま** HTTPS で公開できます。
+
+1. Cloudflare ダッシュボード → **Compute → Workers & Pages** → **作成（Create）**
+2. **Pages** を選択（画面下部の「Pages をお探しですか？／Looking to deploy Pages?」から）→ **Git リポジトリをインポート**
+3. GitHub を連携し、`shoe-trace` リポジトリを選択（Cloudflare に許可するリポジトリは「Only select repositories」でこのリポジトリだけにするのがおすすめ）
+4. ビルド設定
+   - 本番ブランチ：`main`（まだ無い場合は作業ブランチ名）
+   - フレームワークプリセット：なし（None）または Vite
+   - ビルドコマンド：`npm run build`
+   - ビルド出力ディレクトリ：`dist`
+   - 環境変数：`NODE_VERSION` = `22`
+5. **保存してデプロイ** → `https://<プロジェクト名>.pages.dev` で公開されます
+6. 以降は対象ブランチへの push で自動的に再デプロイされます
+
+- `public/_headers` でセキュリティヘッダーと `sw.js` のキャッシュ無効化を設定しています（Cloudflare が自動で読み込みます）。
+- **Web Analytics は有効にしないでください**（トラッキングなしの方針のため）。
+- 自分だけが使えるようにしたい場合は、Cloudflare Zero Trust の **Access**（無料枠）で `*.pages.dev` にメール認証をかけられます。
+
 ## GitHub Pages への無料デプロイ手順
 
 GitHub Pages は **公開リポジトリなら無料** で使えます（GitHub Free の場合、非公開リポジトリでは Pages を使えません）。このリポジトリには GitHub Actions のワークフロー（`.github/workflows/deploy.yml`）が含まれており、`main` ブランチへの push で自動的にビルド・公開されます。
