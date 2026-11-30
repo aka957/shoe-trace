@@ -1,0 +1,14 @@
+// Cloudflare Workers（静的アセット配信）用の設定
+// ビルド成果物 dist/ をそのまま配信する。サーバー側の処理（Worker スクリプト）は持たない。
+{
+  "name": "shoe-trace",
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "none"
+  },
+  // 利用状況の計測（Observability）は無効
+  "observability": { "enabled": false },
+  // ビルド時の wrangler 匿名テレメトリーも送信しない
+  "send_metrics": false
+}
