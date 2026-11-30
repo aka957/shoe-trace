@@ -498,7 +498,7 @@ try {
       return out;
     });
     assert(keys.length > 0, 'キャッシュが空');
-    const bad = keys.filter((k) => !/^\/(|index\.html|assets\/.+\.(js|css)|icon.*|apple-touch-icon\.png|manifest\.webmanifest)$/.test(k));
+    const bad = keys.filter((k) => !/^\/(|index\.html|assets\/.+\.(js|css)|icon.*|apple-touch-icon\.png|manifest\.webmanifest|boot-check\.js)$/.test(k));
     assert(bad.length === 0, `想定外のキャッシュ: ${bad.join(',')}`);
   });
 
