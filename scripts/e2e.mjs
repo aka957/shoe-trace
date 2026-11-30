@@ -603,6 +603,145 @@ try {
     assert(/自動ロック/.test(text) && /なし/.test(text), text.slice(0, 80));
   });
   await ctx2.close();
+
+  // ---- ピント固定 ----
+  console.log('\nE2E: ピント固定');
+  const startWithImage = async (pg) => {
+    await pg.getByTestId('empty-camera').click();
+    await pg.getByTestId('camera-chip').filter({ hasText: 'LIVE' }).waitFor({ timeout: 8000 });
+    await pg.waitForTimeout(400);
+    if (await pg.getByRole('dialog').count()) await pg.getByRole('dialog').getByRole('button', { name: '閉じる' }).click();
+    await pg.getByTestId('file-input').setInputFiles({ name: 'd.png', mimeType: 'image/png', buffer: await makeTestPng(pg) });
+    await pg.getByTestId('design-canvas').waitFor();
+  };
+  const trackFocus = (pg) =>
+    pg.evaluate(() => {
+      const s = document.querySelector('video').srcObject.getVideoTracks()[0].getSettings();
+      return { mode: s.focusMode, dist: s.focusDistance };
+    });
+
+  // (1) Chromium の疑似カメラは manual / continuous に対応 → 実際の applyConstraints で検証
+  const ctx3 = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ['camera'] });
+  // applyConstraints は本物を呼びつつ、送った制約を記録する
+  await ctx3.addInitScript(() => {
+    window.__sent = [];
+    const oa = MediaStreamTrack.prototype.applyConstraints;
+    MediaStreamTrack.prototype.applyConstraints = function (c) {
+      window.__sent.push(JSON.parse(JSON.stringify(c)));
+      return oa.call(this, c);
+    };
+  });
+  const page3 = await ctx3.newPage();
+  await page3.goto(BASE);
+  await startWithImage(page3);
+
+  await check('ピント固定（実 API）：位置固定でトラックが manual・現在距離に固定、解除で continuous', async () => {
+    const before = await trackFocus(page3);
+    await page3.getByTestId('tool-lock').click();
+    await page3.getByTestId('focus-chip').waitFor({ timeout: 3000 });
+    const locked = await trackFocus(page3);
+    assert(locked.mode === 'manual' && locked.dist === before.dist, JSON.stringify({ before, locked }));
+    await page3.getByTestId('lock-badge').click();
+    await page3.getByTestId('focus-chip').waitFor({ state: 'detached', timeout: 3000 });
+    // Chromium の疑似カメラは continuous に戻した状態を反映しないため、送信した制約で確認
+    const sent = await page3.evaluate(() => window.__sent.at(-1));
+    assert(sent?.advanced?.[0]?.focusMode === 'continuous', JSON.stringify(sent));
+    await page3.getByTestId('toast').filter({ hasText: '再起動' }).waitFor({ timeout: 3000 });
+  });
+
+  await check('ピント固定（実 API）：位置固定中にカメラを再起動しても固定をかけ直す', async () => {
+    await page3.getByTestId('tool-lock').click();
+    await page3.getByTestId('focus-chip').waitFor({ timeout: 3000 });
+    await openPanel(page3, 'settings');
+    await page3.getByRole('radio', { name: '省電力 720p' }).click(); // 解像度変更でカメラ再起動
+    await page3.getByTestId('camera-chip').filter({ hasText: 'LIVE' }).waitFor({ timeout: 8000 });
+    await page3.getByTestId('focus-chip').waitFor({ timeout: 3000 });
+    assert((await trackFocus(page3)).mode === 'manual', '再起動後に固定されていない');
+  });
+  await ctx3.close();
+
+  // (2) フォーカス制御に非対応のカメラを模擬 → 非対応の通知とコツの案内
+  const ctx5 = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ['camera'] });
+  await ctx5.addInitScript(() => {
+    const P = MediaStreamTrack.prototype;
+    const oc = P.getCapabilities;
+    P.getCapabilities = function () {
+      const c = { ...oc.call(this) };
+      delete c.focusMode;
+      delete c.focusDistance;
+      return c;
+    };
+  });
+  const page5 = await ctx5.newPage();
+  await page5.goto(BASE);
+  await startWithImage(page5);
+
+  await check('ピント固定 非対応端末：位置固定時に非対応を通知し、コツを案内', async () => {
+    await page5.getByTestId('tool-lock').click();
+    await page5.getByTestId('toast').filter({ hasText: '非対応' }).waitFor({ timeout: 3000 });
+    assert((await page5.getByTestId('focus-chip').count()) === 0, '非対応なのに固定表示');
+    await openPanel(page5, 'camera');
+    assert(await page5.getByTestId('focus-lock').isDisabled(), 'ピント固定スイッチが有効');
+    await page5.getByTestId('focus-guide').click();
+    const text = await page5.getByRole('dialog', { name: 'ピントについて' }).textContent();
+    assert(/ズーム/.test(text) && /離して/.test(text), text.slice(0, 60));
+  });
+  await ctx5.close();
+
+  // (3) フォーカス距離付きのカメラを模擬（設定の連動 ON/OFF を検証）（getCapabilities / applyConstraints を差し替え）
+  const ctx4 = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ['camera'] });
+  await ctx4.addInitScript(() => {
+    const st = { focusMode: 'continuous', focusDistance: 0.3 };
+    window.__focusCalls = [];
+    const P = MediaStreamTrack.prototype;
+    const oc = P.getCapabilities, os = P.getSettings, oa = P.applyConstraints;
+    P.getCapabilities = function () {
+      return { ...oc.call(this), focusMode: ['continuous', 'manual'], focusDistance: { min: 0, max: 1, step: 0.01 } };
+    };
+    P.getSettings = function () { return { ...os.call(this), ...st }; };
+    P.applyConstraints = async function (c) {
+      const adv = (c && c.advanced && c.advanced[0]) || {};
+      if ('focusMode' in adv || 'focusDistance' in adv) {
+        window.__focusCalls.push(adv);
+        Object.assign(st, adv);
+        return;
+      }
+      return oa.call(this, c);
+    };
+  });
+  const page4 = await ctx4.newPage();
+  await page4.goto(BASE);
+  await startWithImage(page4);
+
+  await check('ピント固定 対応端末：位置固定で現在のピント距離のまま manual に固定、解除で continuous', async () => {
+    await page4.getByTestId('tool-lock').click();
+    await page4.getByTestId('focus-chip').waitFor({ timeout: 3000 });
+    let calls = await page4.evaluate(() => window.__focusCalls);
+    assert(JSON.stringify(calls.at(-1)) === JSON.stringify({ focusMode: 'manual', focusDistance: 0.3 }), JSON.stringify(calls));
+    await page4.getByTestId('lock-badge').click();
+    await page4.getByTestId('focus-chip').waitFor({ state: 'detached', timeout: 3000 });
+    calls = await page4.evaluate(() => window.__focusCalls);
+    assert(calls.at(-1).focusMode === 'continuous', JSON.stringify(calls));
+  });
+
+  await check('ピント固定 対応端末：カメラパネルのスイッチで単独で固定・解除', async () => {
+    await openPanel(page4, 'camera');
+    await page4.getByTestId('focus-lock').check();
+    await page4.getByTestId('focus-chip').waitFor({ timeout: 3000 });
+    await page4.getByTestId('focus-lock').uncheck();
+    await page4.getByTestId('focus-chip').waitFor({ state: 'detached', timeout: 3000 });
+  });
+
+  await check('ピント固定 対応端末：設定で「位置固定と同時に固定」をオフにすると連動しない', async () => {
+    await openPanel(page4, 'settings');
+    await page4.getByTestId('focus-with-lock').uncheck();
+    const n = await page4.evaluate(() => window.__focusCalls.length);
+    await page4.getByTestId('tool-lock').click();
+    await page4.waitForTimeout(300);
+    assert((await page4.evaluate(() => window.__focusCalls.length)) === n, '連動してしまった');
+    assert((await page4.getByTestId('focus-chip').count()) === 0, 'ピント固定表示が出た');
+  });
+  await ctx4.close();
 } finally {
   await browser.close();
   server.kill();

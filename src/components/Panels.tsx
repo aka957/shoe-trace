@@ -29,8 +29,12 @@ export function CameraPanel(p: {
   onTorch: (v: boolean) => void;
   onFocusMode: (m: string) => void;
   onFocusDistance: (v: number) => void;
+  focusLocked: boolean;
+  onFocusLock: (v: boolean) => void;
+  onShowFocusGuide: () => void;
 }) {
   const live = p.status === 'live';
+  const canLockFocus = p.caps.focusModes.includes('manual') || p.caps.focusModes.includes('single-shot');
   const { zoom, torch, focusModes, focusDistance } = p.caps;
   const hasAnyCap = !!zoom || torch || focusModes.length > 1 || !!focusDistance;
   return (
@@ -84,6 +88,23 @@ export function CameraPanel(p: {
           onChange={p.onFocusDistance}
           format={(v) => v.toFixed(2)}
         />
+      )}
+      {live && (
+        <Switch
+          label="ピントを固定"
+          checked={p.focusLocked}
+          onChange={p.onFocusLock}
+          disabled={!canLockFocus}
+          testId="focus-lock"
+        />
+      )}
+      {live && !canLockFocus && (
+        <Note tone="warn">この端末・ブラウザはピント固定に対応していません。</Note>
+      )}
+      {live && (
+        <Btn icon="info" onClick={p.onShowFocusGuide} testId="focus-guide">
+          ピントが手に合ってしまう時は
+        </Btn>
       )}
       {live && !hasAnyCap && <Note>この端末・ブラウザではズーム／ライト／フォーカス調整に対応していません。</Note>}
     </div>
@@ -472,6 +493,8 @@ export function SettingsPanel(p: {
   onFit: (f: FitMode) => void;
   mirrorFront: boolean;
   onMirrorFront: (v: boolean) => void;
+  focusWithLock: boolean;
+  onFocusWithLock: (v: boolean) => void;
   onResetAll: () => void;
   onShowInstall: () => void;
   hasImage: boolean;
@@ -523,6 +546,12 @@ export function SettingsPanel(p: {
         ]}
       />
       <Switch label="前面カメラを鏡像で表示" checked={p.mirrorFront} onChange={p.onMirrorFront} />
+      <Switch
+        label="位置固定と同時にピントも固定"
+        checked={p.focusWithLock}
+        onChange={p.onFocusWithLock}
+        testId="focus-with-lock"
+      />
 
       <h3 className="panel-section">その他</h3>
       <div className="btn-row">

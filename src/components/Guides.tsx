@@ -63,6 +63,26 @@ export function WakeLockGuide({ supported }: { supported: boolean }) {
   );
 }
 
+export function FocusGuide({ focusModes }: { focusModes: string[] }) {
+  return (
+    <div className="guide">
+      <p className="guide-lead">
+        この端末・ブラウザでは、Web アプリからピントを固定できません（OS / ブラウザの制限）。
+      </p>
+      <p className="guide-sub">
+        対応しているピントの方式：{focusModes.length ? focusModes.join(', ') : '取得できませんでした'}
+      </p>
+      <h3>手にピントが移りにくくするコツ</h3>
+      <ul>
+        <li>iPhone をシューズから少し離して（20〜30cm 以上）置き、ズーム（対応時はカメラパネル）で拡大する。離れるほどピントの合う範囲が深くなり、手が入ってもピントが動きにくくなります。</li>
+        <li>手が iPhone とシューズの間（レンズの近く）に入らないよう、横や下から筆を入れる。</li>
+        <li>明るい場所で使う。暗いとピントが迷いやすくなります。</li>
+        <li>解像度を「標準 1080p」にする（4K より安定する場合があります）。</li>
+      </ul>
+    </div>
+  );
+}
+
 export function InstallGuide({ standalone }: { standalone: boolean }) {
   return (
     <div className="guide">

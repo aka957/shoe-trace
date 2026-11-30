@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Stage } from './components/Stage';
 import { Icon, type IconName } from './components/Icon';
 import { Sheet } from './components/Controls';
-import { CameraErrorGuide, InstallGuide, isStandalone, WakeLockGuide } from './components/Guides';
+import { CameraErrorGuide, FocusGuide, InstallGuide, isStandalone, WakeLockGuide } from './components/Guides';
 import {
   BgPanel,
   CameraPanel,
@@ -47,7 +47,7 @@ type PanelId =
   | 'shape'
   | 'reference'
   | 'settings';
-type SheetId = 'cameraError' | 'wake' | 'install' | null;
+type SheetId = 'cameraError' | 'wake' | 'install' | 'focus' | null;
 
 const PANEL_TITLES: Record<PanelId, string> = {
   camera: 'カメラ',
@@ -109,6 +109,7 @@ export default function App() {
   const [resolution, setResolution] = useState<Resolution>('high');
   const [fit, setFit] = useState<FitMode>('cover');
   const [mirrorFront, setMirrorFront] = useState(true);
+  const [focusWithLock, setFocusWithLock] = useState(true);
   const wakeWarnedRef = useRef(false);
 
   const cameraLive = camera.status === 'live';
@@ -318,12 +319,46 @@ export default function App() {
     showToast('すべての設定をリセットしました');
   };
 
+  // ---- ピント固定 ----
+  const applyFocusLock = useCallback(
+    async (on: boolean, silent = false) => {
+      if (!on) {
+        const restored = await camera.unlockFocus();
+        if (!silent) {
+          showToast(
+            restored
+              ? 'ピント固定を解除しました'
+              : 'オートフォーカスに戻らない場合は、カメラを停止して再起動してください',
+          );
+        }
+        return;
+      }
+      const r = await camera.lockFocus();
+      if (silent) return;
+      if (r === 'locked') showToast('ピントを固定しました');
+      else if (r === 'unsupported') showToast('この端末・ブラウザはピント固定に非対応です（カメラパネルにコツを表示）');
+      else if (r === 'failed') showToast('ピントを固定できませんでした');
+    },
+    [camera, showToast],
+  );
+
   const toggleLock = () => {
-    setLocked((l) => {
-      if (!l) setKeystoneEdit(false);
-      return !l;
-    });
+    const next = !locked;
+    setLocked(next);
+    if (next) setKeystoneEdit(false);
+    if (focusWithLock && cameraLive) {
+      if (next) void applyFocusLock(true);
+      else if (camera.focusLocked) void applyFocusLock(false);
+    }
   };
+
+  // 位置固定中にカメラが再起動した場合（解像度変更・復帰など）はピント固定をかけ直す
+  const lockedRef = useRef(locked);
+  lockedRef.current = locked;
+  useEffect(() => {
+    if (cameraLive && lockedRef.current && focusWithLock) void applyFocusLock(true, true);
+    // カメラが起動した時だけ実行する
+  }, [cameraLive]);
 
   const togglePanel = (id: PanelId) => setPanel((p) => (p === id ? null : id));
 
@@ -409,6 +444,9 @@ export default function App() {
             onTorch={(v) => void camera.setTorch(v)}
             onFocusMode={(m) => void camera.setFocusMode(m)}
             onFocusDistance={(v) => void camera.setFocusDistance(v)}
+            focusLocked={camera.focusLocked}
+            onFocusLock={(v) => void applyFocusLock(v)}
+            onShowFocusGuide={() => setSheet('focus')}
           />
         );
       case 'opacity':
@@ -520,6 +558,8 @@ export default function App() {
             onFit={setFit}
             mirrorFront={mirrorFront}
             onMirrorFront={setMirrorFront}
+            focusWithLock={focusWithLock}
+            onFocusWithLock={setFocusWithLock}
             onResetAll={resetAll}
             onShowInstall={() => setSheet('install')}
             hasImage={hasImage}
@@ -560,6 +600,11 @@ export default function App() {
             <span className={`chip ${cameraLive ? (frozen ? 'chip-warn' : 'chip-ok') : 'chip-muted'}`} data-testid="camera-chip">
               {cameraLive ? (frozen ? '静止中' : 'LIVE') : camera.status === 'starting' ? '起動中' : 'カメラ停止'}
             </span>
+            {camera.focusLocked && (
+              <span className="chip chip-ok" data-testid="focus-chip">
+                ピント固定
+              </span>
+            )}
             <button
               type="button"
               className={`chip chip-${wakeChip.tone}`}
@@ -735,6 +780,11 @@ export default function App() {
       {sheet === 'wake' && (
         <Sheet title="画面の自動消灯について" onClose={() => setSheet(null)}>
           <WakeLockGuide supported={wake.supported} />
+        </Sheet>
+      )}
+      {sheet === 'focus' && (
+        <Sheet title="ピントについて" onClose={() => setSheet(null)}>
+          <FocusGuide focusModes={camera.caps.focusModes} />
         </Sheet>
       )}
       {sheet === 'install' && (

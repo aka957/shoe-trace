@@ -74,6 +74,31 @@ export function readCaps(track: MediaStreamTrack): CameraCaps {
   }
 }
 
+export type FocusLockResult = 'locked' | 'unsupported' | 'failed' | 'nocamera';
+
+/**
+ * ピントを固定するための制約を決める（純粋関数）。
+ * 1. 手動フォーカス＋距離指定に対応 → 現在のピント距離のまま manual に固定
+ * 2. 手動フォーカスのみ対応 → manual（現在位置で止まる実装が多い）
+ * 3. single-shot に対応 → 一度合わせた位置で止める
+ * いずれも非対応なら null（固定できない）
+ */
+export function planFocusLock(caps: CameraCaps, currentDistance?: number): Record<string, unknown> | null {
+  if (caps.focusModes.includes('manual')) {
+    if (caps.focusDistance && typeof currentDistance === 'number') {
+      return { focusMode: 'manual', focusDistance: currentDistance };
+    }
+    return { focusMode: 'manual' };
+  }
+  if (caps.focusModes.includes('single-shot')) return { focusMode: 'single-shot' };
+  return null;
+}
+
+/** ピント固定の解除（オートフォーカスへ戻す）制約 */
+export function planFocusUnlock(caps: CameraCaps): Record<string, unknown> | null {
+  return caps.focusModes.includes('continuous') ? { focusMode: 'continuous' } : null;
+}
+
 export function classifyError(err: unknown): CameraError {
   const name = (err as { name?: string } | null)?.name ?? '';
   switch (name) {
@@ -111,6 +136,7 @@ export function useCamera(videoRef: RefObject<HTMLVideoElement | null>) {
   const [caps, setCaps] = useState<CameraCaps>(NO_CAPS);
   const [settings, setSettings] = useState<CameraSettings>({});
   const [videoSize, setVideoSize] = useState<{ width: number; height: number } | null>(null);
+  const [focusLocked, setFocusLocked] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
   const requestId = useRef(0);
 
@@ -124,6 +150,7 @@ export function useCamera(videoRef: RefObject<HTMLVideoElement | null>) {
     }
     setCaps(NO_CAPS);
     setSettings({});
+    setFocusLocked(false);
   }, [videoRef]);
 
   const stop = useCallback(() => {
@@ -238,6 +265,30 @@ export function useCamera(videoRef: RefObject<HTMLVideoElement | null>) {
     [applyAdvanced],
   );
 
+  /** 現在のピント位置で固定する（ブラウザ・端末が対応している場合のみ） */
+  const lockFocus = useCallback(async (): Promise<FocusLockResult> => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track) return 'nocamera';
+    const current = track.getSettings() as ExtSettings;
+    const plan = planFocusLock(readCaps(track), current.focusDistance);
+    if (!plan) return 'unsupported';
+    const ok = await applyAdvanced(plan);
+    if (ok) setFocusLocked(true);
+    return ok ? 'locked' : 'failed';
+  }, [applyAdvanced]);
+
+  /** ピント固定を解除してオートフォーカスに戻す */
+  /** 戻り値: オートフォーカスに戻ったか（端末が状態を報告しない場合は true 扱い） */
+  const unlockFocus = useCallback(async (): Promise<boolean> => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    const plan = track ? planFocusUnlock(readCaps(track)) : null;
+    if (plan) await applyAdvanced(plan);
+    setFocusLocked(false);
+    if (!track || !plan) return true;
+    const mode = (track.getSettings() as ExtSettings).focusMode;
+    return mode === undefined || mode === 'continuous';
+  }, [applyAdvanced]);
+
   // 映像サイズ（縦横比）の追跡。端末の回転でも変わる。
   useEffect(() => {
     const v = videoRef.current;
@@ -284,6 +335,9 @@ export function useCamera(videoRef: RefObject<HTMLVideoElement | null>) {
     setTorch,
     setFocusMode,
     setFocusDistance,
+    focusLocked,
+    lockFocus,
+    unlockFocus,
     clearError: () => setError(null),
   };
 }
