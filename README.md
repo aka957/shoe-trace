@@ -104,6 +104,7 @@ Cloudflare の無料プランで、**GitHub リポジトリを非公開（Privat
 - `public/_headers` でセキュリティヘッダーと `sw.js` のキャッシュ無効化を設定しています。
 - `wrangler.jsonc` で Observability と wrangler のテレメトリー送信を無効にしています。**Web Analytics も有効にしないでください**（トラッキングなしの方針のため）。
 - 自分だけが使えるようにしたい場合は、Cloudflare Zero Trust の **Access**（無料枠）でメール認証をかけられます。
+- **push しても再デプロイされない場合**：Worker の Settings → Builds に「This project is disconnected from your Git account」と出ていないか確認してください。出ている場合は「Manage」から GitHub 側の Cloudflare Workers and Pages アプリにこのリポジトリへのアクセスを許可し直します（解消しなければ Disconnect → 接続し直し）。Deployments に新しいビルドが出れば復旧しています。
 - 起動に失敗して画面が空のままになった場合は、約4秒後にエラー内容と「キャッシュを消して再読み込み」ボタンが表示されます（`public/boot-check.js`）。
 
 ## GitHub Pages への無料デプロイ手順
